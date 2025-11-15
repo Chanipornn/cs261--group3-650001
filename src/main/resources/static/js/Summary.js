@@ -10,6 +10,29 @@ const CONFIG = {
 };
 
 const toTHB = (n) => `${Number(n || 0).toLocaleString("th-TH")} บาท`;
+// กำหนดโปรโมชั่น
+const PROMOS = [
+  { code: "ส่วนลด 10% ขั้นต่ำ 100", type: "percent", value: 10, minTotal: 100 },
+  { code: "ส่วนลด 15% ขั้นต่ำ 200", type: "percent", value: 15, minTotal: 200 },
+  { code: "ส่วนลด 40% ขั้นต่ำ 500", type: "percent", value: 40, minTotal: 500 },
+];
+
+// คำนวณส่วนลดคูปอง
+function calcCouponDiscount(grandTotal) {
+  const activeCoupon = localStorage.getItem("activeCoupon");
+  if (!activeCoupon) return 0;
+
+  const promo = PROMOS.find(p => p.code === activeCoupon);
+  if (!promo) return 0;
+
+  if (grandTotal < promo.minTotal) return 0;
+
+  if (promo.type === "percent") return grandTotal * (promo.value / 100);
+  if (promo.type === "amount") return promo.value;
+
+  return 0;
+}
+
 
 function htmlel(html) {
   const t = document.createElement("template");
@@ -111,7 +134,7 @@ function renderCart(cart) {
       confirmBtn.disabled = true;
       confirmBtn.style.opacity = 0.7;
     }
-    return;
+    return 0;
   }
 
   if (confirmBtn) {
@@ -120,8 +143,8 @@ function renderCart(cart) {
   }
 
   cart.forEach((item, idx) => {
-    const lineTotal = calcLineTotal(item);
-    grand += lineTotal;
+	const lineTotal = calcLineTotal(item) + calcAdditionalPrice(item);
+	grand += lineTotal;
 
     const addonsView = (item.addons || [])
       .filter((a) => Number(a.qty || 0) > 0)
@@ -165,9 +188,18 @@ function renderCart(cart) {
     list.appendChild(card);
   });
 
-  totalEl.textContent = toTHB(grand);
-  return grand;
+  // --- คำนวณส่วนลดคูปอง ---
+  const discount = calcCouponDiscount(grand);
+  const finalTotal = Math.max(0, grand - discount);
+
+  totalEl.textContent =
+    discount > 0
+      ? `${toTHB(finalTotal)} (ลดแล้ว ${toTHB(discount)})`
+      : toTHB(grand);
+
+  return finalTotal; // ส่งราคาหลังคูปอง
 }
+
 function wireDeleteButtons() {
   const list = document.querySelector(".menu-list");
   if (!list) return;
@@ -208,30 +240,32 @@ function calcAdditionalPrice(item) {
 ส่งออเดอร์ไป backend
 ===============================
 */
-async function submitOrder(cart, grandTotal) {
-  const items = cart.map((it) => ({
-    quantity: Number(it.qty),
-    additionalPrice: calcAdditionalPrice(it),
-    noteText: buildNoteText(it),
-    menuId: Number(it.menuId),
-  }));
+async function submitOrder(cart, totalAfterDiscount, discount) {
+    const items = cart.map((it) => ({
+        quantity: Number(it.qty),
+        additionalPrice: calcAdditionalPrice(it),
+        noteText: buildNoteText(it),
+        menuId: Number(it.menuId),
+        menuPrice: calcLineTotal(it) + calcAdditionalPrice(it) // ส่งราคาเต็ม
+    }));
 
-  const res = await fetch(CONFIG.API_CREATE_ORDER_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      totalAmount: grandTotal,
-      paymentStatus: "pending",
-	  orderTypeId: Number(localStorage.getItem("orderTypeId") || 1),
-      items: items,
-    }),
-  });
+    const res = await fetch(CONFIG.API_CREATE_ORDER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            totalAmount: totalAfterDiscount,   // ยอดหลังลด
+            discountApplied: discount,         // ส่วนลด
+            paymentStatus: "pending",
+            orderTypeId: Number(localStorage.getItem("orderTypeId") || 1),
+            items: items,
+        }),
+    });
 
-  if (!res.ok) throw new Error(`สั่งซื้อไม่สำเร็จ: ${res.status}`);
+    if (!res.ok) throw new Error(`สั่งซื้อไม่สำเร็จ: ${res.status}`);
 
-  const data = await res.json();
-  data.status = "success";
-  return data;
+    const data = await res.json();
+    data.status = "success";
+    return data;
 }
 
 function clearCart() {
@@ -244,19 +278,20 @@ function wireConfirmButton(cartProvider) {
   if (!btn) return;
 
   btn.addEventListener("click", async () => {
-    btn.disabled = true;
-    btn.style.opacity = 0.7;
+      btn.disabled = true;
+      btn.style.opacity = 0.7;
 
-    try {
-      const cart = await cartProvider();
-      const grand = cart.reduce((s, it) => s + calcLineTotal(it), 0);
-
-      const result = await submitOrder(cart, grand);
+      try {
+          const cart = await cartProvider(); // <-- โหลด cart จาก provider
+          const grand = cart.reduce((s, it) => s + calcLineTotal(it) + calcAdditionalPrice(it), 0);
+          const discount = calcCouponDiscount(grand);
+          const finalTotal = Math.max(0, grand - discount);
+		  const result = await submitOrder(cart, finalTotal, discount); 
 
       if (result.status === "success") {
         clearCart();
         const url = new URL(CONFIG.ROUTES.SUCCESS, location.href);
-        url.searchParams.set("total", grand);
+        url.searchParams.set("total", finalTotal);
         location.href = url.toString();
       } else {
         location.href = CONFIG.ROUTES.FAIL;
@@ -271,6 +306,7 @@ function wireConfirmButton(cartProvider) {
     }
   });
 }
+
 function wireBackButton() {
   const backBtn = document.querySelector(".back-btn");
   if (!backBtn) return;
@@ -300,4 +336,20 @@ wireBackButton();
   }
   wireDeleteButtons(); 
   wireConfirmButton(getCart);
-});
+  // ======= แสดงคูปองที่เลือกแล้ว =======
+    const applyCouponBtn = document.querySelector(".apply-coupon-btn");
+    const activeCoupon = localStorage.getItem("activeCoupon");
+
+    if (activeCoupon && applyCouponBtn) {
+      applyCouponBtn.textContent = `คูปอง: ${activeCoupon}`;
+	  applyCouponBtn.style.backgroundColor = "#4CAF50"; 
+	  applyCouponBtn.style.color = "white";     
+    }
+
+    // กดปุ่มไปหน้าเลือกคูปอง
+    if (applyCouponBtn) {
+      applyCouponBtn.addEventListener("click", () => {
+        window.location.href = "MyCoupon.html";
+      });
+    }
+  });

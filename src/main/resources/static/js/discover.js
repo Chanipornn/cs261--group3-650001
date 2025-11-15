@@ -68,7 +68,6 @@ document.addEventListener('DOMContentLoaded', () => {
     btnText.textContent = "กลับบ้าน";
   }
 
-  // ⭐ ปุ่ม toggle — ต้องอยู่ในนี้
   eatButton.addEventListener('click', () => {
     const isDineInNow = !eatButton.classList.toggle('takeaway');
 
@@ -93,6 +92,11 @@ document.addEventListener('DOMContentLoaded', () => {
     startX = 0;
     endX = 0;
   });
-
+  window.addEventListener("pageshow", (event) => {
+    // ถ้า page load มาจาก back/forward cache (bfcache) หรือ history navigation
+    if (event.persisted) {
+      window.location.reload();
+    }
+  });
   startSlide();
 });

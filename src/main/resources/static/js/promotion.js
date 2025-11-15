@@ -1,21 +1,41 @@
-document.addEventListener('DOMContentLoaded', () => {
-  // ฟังก์ชันสำหรับปุ่ม "ทานที่ร้าน/กลับบ้าน"
   const eatButton = document.getElementById('eatButton');
-  if (eatButton) {
-    const btnText = eatButton.querySelector('.btn-text');
-    
-    eatButton.addEventListener('click', () => {
-      eatButton.classList.toggle('takeaway');
-      btnText.textContent = eatButton.classList.contains('takeaway')
-        ? 'กลับบ้าน'
-        : 'ทานที่ร้าน';
-    });
+  const btnText = eatButton.querySelector('.btn-text');
+
+  let orderType = localStorage.getItem("orderTypeId");
+
+  // ถ้ายังไม่มีค่า → ตั้ง Default = ทานที่ร้าน (1)
+  if (!orderType) {
+    orderType = "1";
+    localStorage.setItem("orderTypeId", "1");
   }
+
+// อัปเดต UI ตามค่าที่มี
+  if (orderType === "1") {
+    eatButton.classList.remove("takeaway");
+    btnText.textContent = "ทานที่ร้าน";
+  } else {
+    eatButton.classList.add("takeaway");
+    btnText.textContent = "กลับบ้าน";
+  }
+
+eatButton.addEventListener('click', () => {
+    const isDineInNow = !eatButton.classList.toggle('takeaway');
+
+    if (isDineInNow) {
+      btnText.textContent = 'ทานที่ร้าน';
+      localStorage.setItem("orderTypeId", "1");
+    } else {
+      btnText.textContent = 'กลับบ้าน';
+      localStorage.setItem("orderTypeId", "2");
+    }
+  });
 
   // ฟังก์ชันสำหรับปุ่ม "เก็บ" แต่ละอัน
   const claimButtons = document.querySelectorAll('.claim-btn');
+  let savedCoupons = JSON.parse(localStorage.getItem("myCoupons")) || [];
   
   claimButtons.forEach(button => {
+	const couponText = button.closest('.promo-item').querySelector('.promo-text').textContent;
     button.addEventListener('click', function(e) {
       if (!this.classList.contains('claimed')) {
         // เพิ่มเอฟเฟกต์กระเด้ง
@@ -27,6 +47,11 @@ document.addEventListener('DOMContentLoaded', () => {
         // เปลี่ยนสถานะ
         this.classList.add('claimed');
         this.innerHTML = '✓ เก็บแล้ว';
+		if (savedCoupons.includes(couponText)) {
+		    button.classList.add('claimed');
+		    button.innerHTML = '✓ เก็บแล้ว';
+		  }
+		saveCouponToStorage(couponText);
         
         // สร้างอนิเมชันเช็คมาร์ค
         createCheckAnimation(this);
@@ -75,6 +100,8 @@ document.addEventListener('DOMContentLoaded', () => {
               btn.style.transform = 'scale(1)';
               btn.classList.add('claimed');
               btn.innerHTML = '✓ เก็บแล้ว';
+			  const couponText = btn.closest('.promo-item').querySelector('.promo-text').textContent;
+			  saveCouponToStorage(couponText);
               createCheckAnimation(btn);
             }, 100);
           }, index * 150); // ดีเลย์แต่ละอัน 150ms
@@ -133,8 +160,56 @@ document.addEventListener('DOMContentLoaded', () => {
   
   if (backButton) {
     backButton.addEventListener('click', () => {
-      // ใช้ history.back() เพื่อกลับไปหน้าก่อนหน้า
       window.history.back();
     });
   }
-});
+  
+  // เก็บคูปองลง localStorage
+  function saveCouponToStorage(text) {
+    let saved = JSON.parse(localStorage.getItem("myCoupons")) || [];
+
+    // ถ้าคูปองนี้ยังไม่ถูกเก็บ -> เพิ่มเข้าไป
+    if (!saved.includes(text)) {
+      saved.push(text);
+      localStorage.setItem("myCoupons", JSON.stringify(saved));
+    }
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    let savedCoupons = JSON.parse(localStorage.getItem("myCoupons")) || [];
+
+    const claimButtons = document.querySelectorAll('.claim-btn');
+    
+    claimButtons.forEach(button => {
+      const couponText = button.closest('.promo-item').querySelector('.promo-text').textContent;
+      // ถ้าเคยเก็บแล้ว
+      if (savedCoupons.includes(couponText)) {
+        button.classList.add('claimed');
+        button.innerHTML = '✓ เก็บแล้ว';
+      }
+    });
+
+    // เช็คว่า promo-list ไหนครบแล้ว → อัปเดตปุ่มเก็บโค้ดทั้งหมด
+    const collectAllButtons = document.querySelectorAll('.collect-all-btn');
+    collectAllButtons.forEach(collectBtn => {
+      // หา promo-list ที่อยู่ก่อนหน้าปุ่มนี้
+      let promoList = collectBtn.previousElementSibling;
+      while (promoList) {
+        if (promoList.classList.contains('promo-list')) break;
+        promoList = promoList.previousElementSibling;
+      }
+
+      if (promoList) {
+        const buttonsInSection = promoList.querySelectorAll('.claim-btn');
+        const allClaimed = Array.from(buttonsInSection).every(btn => savedCoupons.includes(
+          btn.closest('.promo-item').querySelector('.promo-text').textContent
+        ));
+        if (allClaimed) {
+          collectBtn.classList.add('all-claimed');
+          collectBtn.innerHTML = '🎉 เก็บครบแล้ว';
+          collectBtn.disabled = true;
+        }
+      }
+    });
+  });
+
+

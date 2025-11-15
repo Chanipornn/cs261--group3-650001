@@ -32,10 +32,10 @@ public class OrderController {
     private OrderTypeRepository orderTypeRepository;
 
     // ล้างข้อมูลทุกครั้งที่รัน
-    @PostConstruct
+    /*@PostConstruct
     public void resetOrdersOnStartup() {
         orderRepository.deleteAll();
-    }
+    }*/
 
     // =============================
     // CREATE ORDER (POST)
@@ -43,27 +43,23 @@ public class OrderController {
     @PostMapping
     public ResponseEntity<OrdersResponseDTO> createOrder(@RequestBody Orders orderRequest) {
 
-        double total = 0;
-
+        // link orderItems กับ parent
         if (orderRequest.getItems() != null) {
             for (OrderItem item : orderRequest.getItems()) {
-
-                Menu menu = menuRepository.findById(item.getMenuId()).orElse(null);
-
-                if (menu != null) {
-                    total += (menu.getPrice() + item.getAdditionalPrice()) * item.getQuantity();
-                }
-
-                item.setOrder(orderRequest); // set parent
+                item.setOrder(orderRequest);
             }
         }
 
-        orderRequest.setTotalAmount(total);
+        // ใช้ totalAmount ที่ frontend ส่งมาเลย
+        if (orderRequest.getTotalAmount() == null) {
+            orderRequest.setTotalAmount(0.0);
+        }
 
         Orders savedOrder = orderRepository.save(orderRequest);
 
         return ResponseEntity.ok(convertToDTO(savedOrder));
     }
+
 
     // =============================
     // GET ALL ORDERS
@@ -115,7 +111,7 @@ public class OrderController {
 
         dto.setOrderTypeName(typeName);
 
-        // เติมรายการ orderItems
+        // เติมรายการ orderItems	
         List<OrderItemDTO> itemDTOList = new ArrayList<>();
 
         if (order.getItems() != null) {
